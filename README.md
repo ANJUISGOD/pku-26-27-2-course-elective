@@ -30,7 +30,7 @@
 ## 使用方式
 
 ### 在线访问（推荐）
-如果你已开启本仓库的 GitHub Pages，直接访问对应的在线链接即可在电脑或手机浏览器中使用。
+直接访问https://atribert.github.io/pku-26-27-2-course-selector/即可。
 
 ### 本地离线使用
 1. 下载仓库中的 `index.html`（或 `26-27-2_全校选课系统.html`）到本地。

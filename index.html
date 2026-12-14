@@ -321,6 +321,45 @@
     padding: 4px 10px;
   }
   .btn-conflict:hover { background: #ffe4e6; }
+  .btn-audit {
+    background: #f5f3ff;
+    color: #6d28d9;
+    border-color: #ddd6fe;
+    font-weight: 600;
+    padding: 4px 10px;
+  }
+  .btn-audit:hover { background: #ede9fe; }
+  .btn-audited {
+    background: #ede9fe;
+    color: #5b21b6;
+    border-color: #c4b5fd;
+    font-weight: 600;
+    padding: 4px 10px;
+  }
+  .btn-audited:hover {
+    background: var(--red-bg);
+    color: var(--red);
+    border-color: #fda4af;
+  }
+  .btn-muted-disabled {
+    background: #f8fafc;
+    color: #94a3b8;
+    border-color: #e2e8f0;
+    font-weight: 500;
+    padding: 4px 10px;
+    cursor: not-allowed;
+  }
+  .btn-muted-disabled:hover {
+    background: #f1f5f9;
+    color: #64748b;
+  }
+  .op-btn-group {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    white-space: nowrap;
+  }
   .btn-danger {
     background: var(--red-bg);
     color: var(--red);
@@ -372,6 +411,7 @@
   .course-table tbody tr:nth-child(even) { background: #fafbfd; }
   .course-table tbody tr:hover { background: #f0f6ff; }
   .course-table tbody tr.row-selected { background: #f0fdf4 !important; }
+  .course-table tbody tr.row-audited { background: #faf5ff !important; }
   .course-table tbody td {
     padding: 8px 9px;
     vertical-align: middle;
@@ -505,6 +545,27 @@
   .tt-block.c-eng { background: #f5f3ff; border-left-color: #8b5cf6; color: #5b21b6; }
   .tt-block.c-pol { background: #fef2f2; border-left-color: #ef4444; color: #991b1b; }
   .tt-block.c-conflict { background: #ffe4e6 !important; border-left-color: #e11d48 !important; color: #9f1239 !important; }
+  .tt-block.c-audit { background: #f5f3ff; border-left-color: #7c3aed; color: #4c1d95; }
+  .tt-audit-tag {
+    display: inline-block;
+    font-size: 10px;
+    font-weight: 700;
+    padding: 0 4px;
+    margin-right: 4px;
+    border-radius: 3px;
+    background: #7c3aed;
+    color: #fff;
+    vertical-align: middle;
+  }
+  .tt-block.c-conflict .tt-audit-tag {
+    background: #be123c;
+  }
+  .b-audit-tag {
+    background: #ede9fe;
+    color: #6d28d9;
+    border: 1px solid #c4b5fd;
+    margin-left: 4px;
+  }
   .tt-block-title { font-weight: 700; font-size: 11.5px; line-height: 1.25; }
   .tt-block-meta { font-size: 10.5px; opacity: 0.85; margin-top: 1px; }
 
@@ -627,6 +688,8 @@
       <div class="credit-pill" id="headerCreditPill">
         <span>已选 <strong id="hdrCount">0</strong> 门</span>
         <span>·</span>
+        <span>旁听 <strong id="hdrAuditCount">0</strong> 门</span>
+        <span>·</span>
         <span><strong id="hdrCredits">0.0</strong> / <input type="number" id="creditLimitInput" value="25" min="1" max="50" style="width:46px;padding:1px 4px;font-size:12px;text-align:center;border-radius:4px;border:none;"> 学分</span>
       </div>
       <div class="view-switch">
@@ -694,10 +757,10 @@
         </div>
         <div class="filter-row">
           <label class="check-label">
-            <input type="checkbox" id="hideConflictChk"> 隐藏与已选课时间冲突的课程
+            <input type="checkbox" id="hideConflictChk"> 隐藏与已选/旁听时间冲突的课程
           </label>
           <label class="check-label">
-            <input type="checkbox" id="onlySelectedChk"> 仅看当前方案已选课程
+            <input type="checkbox" id="onlySelectedChk"> 仅看当前方案已选/旁听课程
           </label>
           <div style="flex:1"></div>
           <button class="btn" id="btnResetFilters">重置筛选</button>
@@ -725,7 +788,7 @@
         <table class="course-table">
           <thead>
             <tr>
-              <th style="width:82px;text-align:center;cursor:default">选课操作</th>
+              <th style="width:152px;text-align:center;cursor:default">选课 / 旁听</th>
               <th data-sort="code">课程号 ↕</th>
               <th data-sort="name">课程名 / 通识与英语分级 ↕</th>
               <th data-sort="sys">课程体系 ↕</th>
@@ -780,7 +843,7 @@
           <table class="course-table" style="min-width:860px">
             <thead>
               <tr>
-                <th style="width:70px;text-align:center">退课</th>
+                <th style="width:92px;text-align:center">操作</th>
                 <th>课程号</th>
                 <th>课程名</th>
                 <th>课程体系</th>
@@ -1085,11 +1148,17 @@ function loadStorage() {
     const d = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
     return {
       plans: { A: d.plans?.A || [], B: d.plans?.B || [], C: d.plans?.C || [] },
+      auditPlans: { A: d.auditPlans?.A || [], B: d.auditPlans?.B || [], C: d.auditPlans?.C || [] },
       activePlan: d.activePlan || "A",
       creditLimit: d.creditLimit || 25
     };
   } catch {
-    return { plans: { A: [], B: [], C: [] }, activePlan: "A", creditLimit: 25 };
+    return {
+      plans: { A: [], B: [], C: [] },
+      auditPlans: { A: [], B: [], C: [] },
+      activePlan: "A",
+      creditLimit: 25
+    };
   }
 }
 
@@ -1101,6 +1170,11 @@ const state = {
     A: new Set(saved.plans.A),
     B: new Set(saved.plans.B),
     C: new Set(saved.plans.C)
+  },
+  auditPlans: {
+    A: new Set(saved.auditPlans.A),
+    B: new Set(saved.auditPlans.B),
+    C: new Set(saved.auditPlans.C)
   },
   creditLimit: saved.creditLimit,
   categoryType: "ALL", // ALL | SYS | GEN_ALL | GEN_SERIES
@@ -1127,6 +1201,11 @@ function persist() {
       A: [...state.plans.A],
       B: [...state.plans.B],
       C: [...state.plans.C]
+    },
+    auditPlans: {
+      A: [...state.auditPlans.A],
+      B: [...state.auditPlans.B],
+      C: [...state.auditPlans.C]
     }
   }));
 }
@@ -1135,8 +1214,24 @@ function getSelectedSet() {
   return state.plans[state.activePlan];
 }
 
+function getAuditSet() {
+  return state.auditPlans[state.activePlan];
+}
+
 function getSelectedCourses() {
   return [...getSelectedSet()].map(id => COURSE_BY_ID.get(id)).filter(Boolean);
+}
+
+function getAuditCourses() {
+  return [...getAuditSet()].map(id => COURSE_BY_ID.get(id)).filter(Boolean);
+}
+
+function getAllPlannedCourses() {
+  return [...getSelectedCourses(), ...getAuditCourses()];
+}
+
+function formatCourseConflictName(c) {
+  return getAuditSet().has(c.id) ? `${c.name}(旁听)` : c.name;
 }
 
 function esc(s) {
@@ -1298,10 +1393,12 @@ function renderSidebar() {
 
 function updateHeaderStats() {
   const sel = getSelectedCourses();
+  const aud = getAuditCourses();
   const totalCr = sel.reduce((acc, c) => acc + (Number(c.credit) || 0), 0);
   document.getElementById("hdrCount").textContent = sel.length;
+  document.getElementById("hdrAuditCount").textContent = aud.length;
   document.getElementById("hdrCredits").textContent = totalCr.toFixed(1);
-  document.getElementById("hdrBadgeCnt").textContent = sel.length;
+  document.getElementById("hdrBadgeCnt").textContent = sel.length + aud.length;
   const pill = document.getElementById("headerCreditPill");
   if (totalCr > state.creditLimit) pill.classList.add("over");
   else pill.classList.remove("over");
@@ -1313,7 +1410,8 @@ function updateHeaderStats() {
 
 function getFilteredCourses() {
   const selSet = getSelectedSet();
-  const selList = getSelectedCourses();
+  const audSet = getAuditSet();
+  const plannedList = getAllPlannedCourses();
   const q = state.search.toLowerCase();
   let slotMin = 0, slotMax = 0;
   if (state.slotRange) {
@@ -1331,7 +1429,8 @@ function getFilteredCourses() {
     if (state.dept && c.dept !== state.dept) return false;
     if (state.day && !c.time.includes(state.day)) return false;
     if (state.credit !== "" && String(c.credit) !== state.credit) return false;
-    if (state.onlySelected && !selSet.has(c.id)) return false;
+    const isInPlan = selSet.has(c.id) || audSet.has(c.id);
+    if (state.onlySelected && !isInPlan) return false;
 
     if (slotMin > 0) {
       const hit = c.slots.some(s => !(s.end < slotMin || s.start > slotMax));
@@ -1340,8 +1439,8 @@ function getFilteredCourses() {
 
     if (q && !c.searchBlob.includes(q)) return false;
 
-    if (state.hideConflict && !selSet.has(c.id)) {
-      if (getConflictsFor(c, selList).length > 0) return false;
+    if (state.hideConflict && !isInPlan) {
+      if (getConflictsFor(c, plannedList).length > 0) return false;
     }
     return true;
   });
@@ -1368,6 +1467,11 @@ function toggleSelectCourse(id) {
     selSet.delete(id);
     showToast(`已退选：${c.name}（${c.classNo}班）`);
   } else {
+    const sameAudit = getAuditCourses().find(x => x.code === c.code);
+    if (sameAudit) {
+      showToast(`《${c.name}》已在旁听列表中（${sameAudit.classNo}班），同一门课程不能同时选课和旁听，请先取消旁听`);
+      return;
+    }
     const selList = getSelectedCourses();
     const sameCode = selList.find(x => x.code === c.code);
     if (sameCode) {
@@ -1376,10 +1480,10 @@ function toggleSelectCourse(id) {
       }
       selSet.delete(sameCode.id);
     }
-    const conflicts = getConflictsFor(c, getSelectedCourses());
+    const conflicts = getConflictsFor(c, getAllPlannedCourses());
     if (conflicts.length > 0) {
-      const names = conflicts.map(x => `《${x.name}》`).join("、");
-      if (!confirm(`时间冲突提醒：《${c.name}》与已选课程 ${names} 上课时间冲突，仍要加入备选课表吗？`)) {
+      const names = conflicts.map(x => `《${formatCourseConflictName(x)}》`).join("、");
+      if (!confirm(`时间冲突提醒：《${c.name}》与 ${names} 上课时间冲突，仍要加入备选课表吗？`)) {
         return;
       }
     }
@@ -1392,10 +1496,53 @@ function toggleSelectCourse(id) {
   else renderScheduleView();
 }
 
+function toggleAuditCourse(id) {
+  const audSet = getAuditSet();
+  const c = COURSE_BY_ID.get(id);
+  if (!c) return;
+
+  if (audSet.has(id)) {
+    audSet.delete(id);
+    showToast(`已取消旁听：${c.name}（${c.classNo}班）`);
+  } else {
+    const sameSel = getSelectedCourses().find(x => x.code === c.code);
+    if (sameSel) {
+      showToast(`《${c.name}》已正式选课（${sameSel.classNo}班），同一门课程不能同时选课和旁听，请先退选`);
+      return;
+    }
+    const audList = getAuditCourses();
+    const sameCode = audList.find(x => x.code === c.code);
+    if (sameCode) {
+      if (!confirm(`你已旁听了同一课程《${sameCode.name}》的 ${sameCode.classNo} 班，是否替换为 ${c.classNo} 班？`)) {
+        return;
+      }
+      audSet.delete(sameCode.id);
+    }
+    const conflicts = getConflictsFor(c, getAllPlannedCourses());
+    if (conflicts.length > 0) {
+      const names = conflicts.map(x => `《${formatCourseConflictName(x)}》`).join("、");
+      if (!confirm(`时间冲突提醒：旁听《${c.name}》与 ${names} 上课时间冲突，仍要加入旁听列表吗？`)) {
+        return;
+      }
+    }
+    audSet.add(id);
+    showToast(`已加入旁听（方案 ${state.activePlan}，不占学分）：${c.name}（${c.classNo}班）`);
+  }
+  persist();
+  updateHeaderStats();
+  if (state.view === "browse") renderBrowseTable();
+  else renderScheduleView();
+}
+
 function renderBrowseTable() {
   const list = getFilteredCourses();
   const selSet = getSelectedSet();
+  const audSet = getAuditSet();
   const selList = getSelectedCourses();
+  const audList = getAuditCourses();
+  const plannedList = [...selList, ...audList];
+  const selCodes = new Set(selList.map(x => x.code));
+  const audCodes = new Set(audList.map(x => x.code));
 
   const total = list.length;
   const totalPages = Math.max(1, Math.ceil(total / state.pageSize));
@@ -1421,15 +1568,39 @@ function renderBrowseTable() {
 
   tbody.innerHTML = pageSlice.map(c => {
     const isSel = selSet.has(c.id);
-    const conflicts = isSel ? [] : getConflictsFor(c, selList);
+    const isAud = audSet.has(c.id);
+    const codeInSel = selCodes.has(c.code);
+    const codeInAud = audCodes.has(c.code);
+    const conflicts = (isSel || isAud) ? [] : getConflictsFor(c, plannedList);
     const hasConflict = conflicts.length > 0;
-    const btnHtml = isSel
-      ? `<button class="btn btn-selected" data-sel="${c.id}">✓ 已选</button>`
-      : (hasConflict
-          ? `<button class="btn btn-conflict" data-sel="${c.id}" title="与 ${esc(conflicts.map(x=>x.name).join('、'))} 时间冲突">! 冲突</button>`
-          : `<button class="btn btn-select" data-sel="${c.id}">+ 选课</button>`);
+    const conflictTitle = hasConflict ? `与 ${esc(conflicts.map(formatCourseConflictName).join("、"))} 时间冲突` : "";
+
+    let selBtnHtml = "";
+    if (isSel) {
+      selBtnHtml = `<button class="btn btn-selected" data-sel="${c.id}">✓ 已选</button>`;
+    } else if (codeInAud) {
+      selBtnHtml = `<button class="btn btn-muted-disabled" data-sel="${c.id}" title="该课程已在旁听列表中，不能同时选课与旁听">+ 选课</button>`;
+    } else if (hasConflict) {
+      selBtnHtml = `<button class="btn btn-conflict" data-sel="${c.id}" title="${conflictTitle}">! 冲突</button>`;
+    } else {
+      selBtnHtml = `<button class="btn btn-select" data-sel="${c.id}">+ 选课</button>`;
+    }
+
+    let audBtnHtml = "";
+    if (isAud) {
+      audBtnHtml = `<button class="btn btn-audited" data-audit="${c.id}">✓ 旁听</button>`;
+    } else if (codeInSel) {
+      audBtnHtml = `<button class="btn btn-muted-disabled" data-audit="${c.id}" title="该课程已正式选课，不能同时选课与旁听">+ 旁听</button>`;
+    } else if (hasConflict) {
+      audBtnHtml = `<button class="btn btn-conflict" data-audit="${c.id}" title="${conflictTitle}">! 冲突</button>`;
+    } else {
+      audBtnHtml = `<button class="btn btn-audit" data-audit="${c.id}">+ 旁听</button>`;
+    }
 
     let genHtml = "";
+    if (isAud) {
+      genHtml += `<span class="badge b-audit-tag">旁听</span>`;
+    }
     if (c.genSeries) {
       const shortGs = c.genSeries.split(".")[0];
       genHtml += `<span class="badge b-gen-tag" title="${esc(c.genSeries)}">${esc(shortGs)}</span>`;
@@ -1443,12 +1614,13 @@ function renderBrowseTable() {
     }
 
     const conflictNote = hasConflict
-      ? `<div class="conflict-tag">冲突：${esc(conflicts.map(x => x.name).slice(0,2).join("、"))}</div>`
+      ? `<div class="conflict-tag">冲突：${esc(conflicts.map(formatCourseConflictName).slice(0,2).join("、"))}</div>`
       : "";
 
+    const rowCls = isSel ? "row-selected" : (isAud ? "row-audited" : "");
     return `
-      <tr class="${isSel ? "row-selected" : ""}">
-        <td style="text-align:center">${btnHtml}</td>
+      <tr class="${rowCls}">
+        <td style="text-align:center"><div class="op-btn-group">${selBtnHtml}${audBtnHtml}</div></td>
         <td class="code-mono">${esc(c.code)}</td>
         <td>
           <a class="cname-link" data-detail="${c.id}">${esc(c.name)}</a>${genHtml}
@@ -1471,6 +1643,9 @@ function renderBrowseTable() {
   tbody.querySelectorAll("[data-sel]").forEach(btn => {
     btn.addEventListener("click", () => toggleSelectCourse(Number(btn.dataset.sel)));
   });
+  tbody.querySelectorAll("[data-audit]").forEach(btn => {
+    btn.addEventListener("click", () => toggleAuditCourse(Number(btn.dataset.audit)));
+  });
   tbody.querySelectorAll("[data-detail]").forEach(a => {
     a.addEventListener("click", () => openDetailModal(Number(a.dataset.detail)));
   });
@@ -1479,24 +1654,31 @@ function renderBrowseTable() {
 // Schedule View
 function renderScheduleView() {
   const sel = getSelectedCourses();
+  const aud = getAuditCourses();
+  const allPlanned = [
+    ...sel.map(c => ({ course: c, isAudit: false })),
+    ...aud.map(c => ({ course: c, isAudit: true }))
+  ];
   document.getElementById("ttPlanLabel").textContent = `方案 ${state.activePlan}`;
 
-  // Stats cards
+  // Stats cards (audit courses do NOT count toward credits or gen-ed requirements)
   const totalCr = sel.reduce((a, c) => a + (Number(c.credit) || 0), 0);
   const bySys = {};
   sel.forEach(c => { bySys[c.sys] = (bySys[c.sys] || 0) + (Number(c.credit) || 0); });
-  const sysSummary = Object.entries(bySys).map(([k, v]) => `${k} ${v}学分`).join(" · ") || "暂无已选课程";
+  const sysSummary = Object.entries(bySys).map(([k, v]) => `${k} ${v}学分`).join(" · ") || "暂无正式选课";
 
   const genCovered = new Set(sel.map(c => c.genSeries).filter(s => s && s !== "目录外通选课"));
   const genText = ["系列I. 人类文明及其传统","系列II. 现代社会及其问题","系列III. 艺术与人文","系列IV. 数学、自然与技术"]
     .map((s, i) => `${genCovered.has(s) ? "✓" : "○"}系列${["I","II","III","IV"][i]}`).join(" ");
 
-  // Pairwise conflicts
+  // Pairwise conflicts across both selected and audit courses
   const conflictPairs = [];
-  for (let i = 0; i < sel.length; i++) {
-    for (let j = i + 1; j < sel.length; j++) {
-      if (coursesConflict(sel[i], sel[j])) {
-        conflictPairs.push(`${sel[i].name} × ${sel[j].name}`);
+  for (let i = 0; i < allPlanned.length; i++) {
+    for (let j = i + 1; j < allPlanned.length; j++) {
+      if (coursesConflict(allPlanned[i].course, allPlanned[j].course)) {
+        const n1 = allPlanned[i].course.name + (allPlanned[i].isAudit ? "(旁听)" : "");
+        const n2 = allPlanned[j].course.name + (allPlanned[j].isAudit ? "(旁听)" : "");
+        conflictPairs.push(`${n1} × ${n2}`);
       }
     }
   }
@@ -1505,10 +1687,10 @@ function renderScheduleView() {
     <div class="stat-card">
       <div class="s-lbl">方案 ${state.activePlan} 已选总学分</div>
       <div class="s-val" style="color:${totalCr > state.creditLimit ? "var(--red)" : "var(--navy)"}">${totalCr.toFixed(1)} <span style="font-size:13px;font-weight:500;color:var(--muted)">/ ${state.creditLimit} 学分</span></div>
-      <div class="s-sub">共 ${sel.length} 个教学班</div>
+      <div class="s-sub">正式选课 ${sel.length} 门 · 旁听 ${aud.length} 门（不占学分）</div>
     </div>
     <div class="stat-card">
-      <div class="s-lbl">各课程体系学分分布</div>
+      <div class="s-lbl">各课程体系学分分布（不含旁听）</div>
       <div class="s-val" style="font-size:14px;font-weight:600;margin-top:6px;line-height:1.5">${esc(sysSummary)}</div>
     </div>
     <div class="stat-card">
@@ -1517,7 +1699,7 @@ function renderScheduleView() {
       <div class="s-sub">已覆盖 ${genCovered.size} / 4 个通识系列</div>
     </div>
     <div class="stat-card">
-      <div class="s-lbl">时间冲突检测</div>
+      <div class="s-lbl">时间冲突检测（含旁听）</div>
       <div class="s-val" style="color:${conflictPairs.length ? "var(--red)" : "var(--green)"}">${conflictPairs.length ? conflictPairs.length + " 处冲突" : "无冲突 ✓"}</div>
       <div class="s-sub">${conflictPairs.length ? esc(conflictPairs.slice(0,2).join("；")) : "当前方案课表时间安排合理"}</div>
     </div>
@@ -1530,13 +1712,13 @@ function renderScheduleView() {
     DAYS.forEach(d => grid[p][d] = []);
   }
 
-  sel.forEach(c => {
+  allPlanned.forEach(({ course: c, isAudit }) => {
     c.slots.forEach(sl => {
       if (state.weekMode === "odd" && sl.parity === "even") return;
       if (state.weekMode === "even" && sl.parity === "odd") return;
       for (let p = sl.start; p <= sl.end; p++) {
         if (grid[p] && grid[p][sl.day]) {
-          grid[p][sl.day].push({ course: c, parity: sl.parity });
+          grid[p][sl.day].push({ course: c, parity: sl.parity, isAudit });
         }
       }
     });
@@ -1551,8 +1733,10 @@ function renderScheduleView() {
       ttHtml += `<td>${items.map(it => {
         const c = it.course;
         const pTag = it.parity === "odd" ? " (单)" : (it.parity === "even" ? " (双)" : "");
-        return `<div class="tt-block ${getBlockColorClass(c)} ${cellConflict ? "c-conflict" : ""}" data-tt-detail="${c.id}">
-          <div class="tt-block-title">${esc(c.name)}${pTag}</div>
+        const auditBadge = it.isAudit ? `<span class="tt-audit-tag">旁听</span>` : "";
+        const colorCls = it.isAudit ? "c-audit" : getBlockColorClass(c);
+        return `<div class="tt-block ${colorCls} ${cellConflict ? "c-conflict" : ""}" data-tt-detail="${c.id}">
+          <div class="tt-block-title">${auditBadge}${esc(c.name)}${pTag}</div>
           <div class="tt-block-meta">${esc(c.teacher)} · ${esc(c.weeks)}周</div>
         </div>`;
       }).join("")}</td>`;
@@ -1565,29 +1749,36 @@ function renderScheduleView() {
     el.addEventListener("click", () => openDetailModal(Number(el.dataset.ttDetail)));
   });
 
-  // Selected list table
+  // Selected + Audit list table
   const tbody = document.getElementById("selectedTbody");
   const emptyEl = document.getElementById("emptySched");
   document.getElementById("schedConflictSummary").textContent =
     conflictPairs.length ? `⚠ 存在冲突：${conflictPairs.join("；")}` : "";
   document.getElementById("schedConflictSummary").style.color = "var(--red)";
 
-  if (sel.length === 0) {
+  if (allPlanned.length === 0) {
     tbody.innerHTML = "";
     emptyEl.style.display = "block";
     return;
   }
   emptyEl.style.display = "none";
 
-  tbody.innerHTML = sel.map(c => `
-    <tr>
-      <td style="text-align:center"><button class="btn btn-danger" data-drop="${c.id}" style="padding:3px 9px">退课</button></td>
+  tbody.innerHTML = allPlanned.map(({ course: c, isAudit }) => `
+    <tr class="${isAudit ? "row-audited" : ""}">
+      <td style="text-align:center">
+        ${isAudit
+          ? `<button class="btn btn-danger" data-drop-audit="${c.id}" style="padding:3px 9px">取消旁听</button>`
+          : `<button class="btn btn-danger" data-drop="${c.id}" style="padding:3px 9px">退课</button>`}
+      </td>
       <td class="code-mono">${esc(c.code)}</td>
-      <td><a class="cname-link" data-detail="${c.id}">${esc(c.name)}</a></td>
+      <td>
+        <a class="cname-link" data-detail="${c.id}">${esc(c.name)}</a>
+        ${isAudit ? `<span class="badge b-audit-tag">旁听</span>` : ""}
+      </td>
       <td><span class="badge ${getSysBadgeClass(c.sys)}">${esc(c.sys)}</span></td>
       <td>${esc(c.dept)}</td>
       <td style="text-align:center">${esc(c.classNo)}</td>
-      <td style="text-align:center"><strong>${esc(c.credit)}</strong></td>
+      <td style="text-align:center">${isAudit ? `<span style="color:var(--muted)" title="旁听不计入学分">0（旁听）</span>` : `<strong>${esc(c.credit)}</strong>`}</td>
       <td>${renderCourseTimeHtml(c, true)}</td>
       <td>${renderTeacherHtml(c)}</td>
       <td class="code-mono">${esc(c.planId)}</td>
@@ -1596,6 +1787,9 @@ function renderScheduleView() {
 
   tbody.querySelectorAll("[data-drop]").forEach(btn => {
     btn.addEventListener("click", () => toggleSelectCourse(Number(btn.dataset.drop)));
+  });
+  tbody.querySelectorAll("[data-drop-audit]").forEach(btn => {
+    btn.addEventListener("click", () => toggleAuditCourse(Number(btn.dataset.dropAudit)));
   });
   tbody.querySelectorAll("[data-detail]").forEach(a => {
     a.addEventListener("click", () => openDetailModal(Number(a.dataset.detail)));
@@ -1607,10 +1801,14 @@ function openDetailModal(id) {
   const c = COURSE_BY_ID.get(id);
   if (!c) return;
   const selSet = getSelectedSet();
+  const audSet = getAuditSet();
   const isSel = selSet.has(c.id);
+  const isAud = audSet.has(c.id);
+  const codeInSel = getSelectedCourses().some(x => x.code === c.code);
+  const codeInAud = getAuditCourses().some(x => x.code === c.code);
   const siblings = COURSES_BY_CODE.get(c.code) || [];
 
-  document.getElementById("modalTitle").textContent = `${c.name}（${c.code} · ${c.classNo}班）`;
+  document.getElementById("modalTitle").textContent = `${c.name}（${c.code} · ${c.classNo}班）${isAud ? " [旁听]" : ""}`;
   document.getElementById("modalBody").innerHTML = `
     <div class="detail-grid">
       <div class="detail-item"><strong>开课院系</strong>${esc(c.dept)}</div>
@@ -1621,9 +1819,12 @@ function openDetailModal(id) {
       <div class="detail-item" style="grid-column:span 2"><strong>执行计划编号</strong><span class="code-mono">${esc(c.planId)}</span></div>
       <div class="detail-item" style="grid-column:span 2"><strong>备注</strong>${esc(c.note || "无")}</div>
     </div>
-    <div style="display:flex;gap:10px;margin-bottom:14px">
-      <button class="btn ${isSel ? "btn-danger" : "btn-primary"}" id="modalToggleBtn">
+    <div style="display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap">
+      <button class="btn ${isSel ? "btn-danger" : (codeInAud ? "btn-muted-disabled" : "btn-primary")}" id="modalToggleBtn">
         ${isSel ? "从当前方案退选此班" : `选入当前方案（方案 ${state.activePlan}）`}
+      </button>
+      <button class="btn ${isAud ? "btn-danger" : (codeInSel ? "btn-muted-disabled" : "btn-audit")}" id="modalAuditBtn">
+        ${isAud ? "取消旁听此班" : `旁听此班（不占学分）`}
       </button>
     </div>
     ${siblings.length > 1 ? `
@@ -1631,14 +1832,20 @@ function openDetailModal(id) {
         <div style="font-size:13px;font-weight:700;color:var(--navy);margin-bottom:8px">同课程号可选教学班（共 ${siblings.length} 个班）</div>
         ${siblings.map(sb => {
           const sbSel = selSet.has(sb.id);
+          const sbAud = audSet.has(sb.id);
           return `<div class="sibling-row" style="${sb.id === c.id ? "background:#f8fafc;border-color:var(--navy-2)" : ""}">
             <div>
               <strong>${esc(sb.classNo)}班</strong> · ${sb.teacher ? renderTeacherHtml(sb) : "待定"} · ${renderCourseTimeHtml(sb, true)}
               ${sb.note ? `<div style="font-size:11.5px;color:var(--muted)">${esc(sb.note)}</div>` : ""}
             </div>
-            <button class="btn ${sbSel ? "btn-selected" : "btn-select"}" data-modal-sel="${sb.id}">
-              ${sbSel ? "✓ 已选" : "选此班"}
-            </button>
+            <div class="op-btn-group">
+              <button class="btn ${sbSel ? "btn-selected" : (codeInAud ? "btn-muted-disabled" : "btn-select")}" data-modal-sel="${sb.id}">
+                ${sbSel ? "✓ 已选" : "选此班"}
+              </button>
+              <button class="btn ${sbAud ? "btn-audited" : (codeInSel ? "btn-muted-disabled" : "btn-audit")}" data-modal-audit="${sb.id}">
+                ${sbAud ? "✓ 旁听" : "旁听"}
+              </button>
+            </div>
           </div>`;
         }).join("")}
       </div>
@@ -1649,10 +1856,21 @@ function openDetailModal(id) {
     toggleSelectCourse(c.id);
     openDetailModal(c.id);
   });
+  document.getElementById("modalAuditBtn").addEventListener("click", () => {
+    toggleAuditCourse(c.id);
+    openDetailModal(c.id);
+  });
   document.querySelectorAll("[data-modal-sel]").forEach(btn => {
     btn.addEventListener("click", () => {
       const targetId = Number(btn.dataset.modalSel);
       toggleSelectCourse(targetId);
+      openDetailModal(targetId);
+    });
+  });
+  document.querySelectorAll("[data-modal-audit]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const targetId = Number(btn.dataset.modalAudit);
+      toggleAuditCourse(targetId);
       openDetailModal(targetId);
     });
   });
@@ -1677,13 +1895,20 @@ function downloadFile(content, filename, mime) {
   URL.revokeObjectURL(url);
 }
 
-function exportCoursesCsv(list, filename) {
-  const headers = ["课程号","课程名","课程体系","通识系列","通识类型","大学英语分级","开课院系","教学班号","学分","起止周","上课时间","教师","备注","执行计划编号"];
+function exportCoursesCsv(list, filename, includeMode = false) {
+  const audSet = getAuditSet();
+  const headers = includeMode
+    ? ["修读方式","课程号","课程名","课程体系","通识系列","通识类型","大学英语分级","开课院系","教学班号","学分","起止周","上课时间","教师","备注","执行计划编号"]
+    : ["课程号","课程名","课程体系","通识系列","通识类型","大学英语分级","开课院系","教学班号","学分","起止周","上课时间","教师","备注","执行计划编号"];
   const cell = v => `"${String(v ?? "").replace(/"/g, '""')}"`;
-  const rows = list.map(c => [
-    c.code, c.name, c.sys, c.genSeries, c.genType, c.engLevel, c.dept, c.classNo,
-    c.credit, c.weeks, c.time, c.teacher, c.note, c.planId
-  ].map(cell).join(","));
+  const rows = list.map(c => {
+    const isAud = includeMode && audSet.has(c.id);
+    const base = [
+      c.code, c.name, c.sys, c.genSeries, c.genType, c.engLevel, c.dept, c.classNo,
+      isAud ? 0 : c.credit, c.weeks, c.time, c.teacher, c.note, c.planId
+    ];
+    return (includeMode ? [isAud ? "旁听" : "选课", ...base] : base).map(cell).join(",");
+  });
   downloadFile("\uFEFF" + [headers.map(cell).join(","), ...rows].join("\r\n"), filename, "text/csv;charset=utf-8;");
 }
 
@@ -1800,13 +2025,14 @@ document.getElementById("btnExportFiltered").addEventListener("click", () => {
   exportCoursesCsv(getFilteredCourses(), "26-27-2_课程筛选结果.csv");
 });
 document.getElementById("btnExportSchedCsv").addEventListener("click", () => {
-  exportCoursesCsv(getSelectedCourses(), `26-27-2_选课方案${state.activePlan}.csv`);
+  exportCoursesCsv(getAllPlannedCourses(), `26-27-2_选课方案${state.activePlan}.csv`, true);
 });
 document.getElementById("btnExportPlanJson").addEventListener("click", () => {
   const data = {
     semester: "26-27-2",
     activePlan: state.activePlan,
-    plans: { A: [...state.plans.A], B: [...state.plans.B], C: [...state.plans.C] }
+    plans: { A: [...state.plans.A], B: [...state.plans.B], C: [...state.plans.C] },
+    auditPlans: { A: [...state.auditPlans.A], B: [...state.auditPlans.B], C: [...state.auditPlans.C] }
   };
   downloadFile(JSON.stringify(data, null, 2), "26-27-2_选课方案备份.json", "application/json");
 });
@@ -1823,6 +2049,14 @@ document.getElementById("importFileInput").addEventListener("change", e => {
       if (obj.plans) {
         ["A","B","C"].forEach(p => {
           if (Array.isArray(obj.plans[p])) state.plans[p] = new Set(obj.plans[p].filter(id => COURSE_BY_ID.has(id)));
+          const selCodes = new Set([...state.plans[p]].map(id => COURSE_BY_ID.get(id)?.code));
+          if (obj.auditPlans && Array.isArray(obj.auditPlans[p])) {
+            state.auditPlans[p] = new Set(
+              obj.auditPlans[p].filter(id => COURSE_BY_ID.has(id) && !selCodes.has(COURSE_BY_ID.get(id).code))
+            );
+          } else {
+            state.auditPlans[p] = new Set();
+          }
         });
         persist();
         updateHeaderStats();
@@ -1838,9 +2072,10 @@ document.getElementById("importFileInput").addEventListener("change", e => {
 });
 
 document.getElementById("btnClearPlan").addEventListener("click", () => {
-  if (getSelectedSet().size === 0) return;
-  if (confirm(`确定清空「方案 ${state.activePlan}」中的所有已选课程吗？`)) {
+  if (getSelectedSet().size === 0 && getAuditSet().size === 0) return;
+  if (confirm(`确定清空「方案 ${state.activePlan}」中的所有已选及旁听课程吗？`)) {
     getSelectedSet().clear();
+    getAuditSet().clear();
     persist();
     updateHeaderStats();
     renderScheduleView();

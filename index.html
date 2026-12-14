@@ -507,6 +507,21 @@
   .tt-block.c-conflict { background: #ffe4e6 !important; border-left-color: #e11d48 !important; color: #9f1239 !important; }
   .tt-block-title { font-weight: 700; font-size: 11.5px; line-height: 1.25; }
   .tt-block-meta { font-size: 10.5px; opacity: 0.85; margin-top: 1px; }
+  .time-from-note,
+  .from-note-text {
+    color: #b45309;
+    font-style: italic;
+    font-family: Georgia, "Noto Serif SC", "Songti SC", serif;
+    cursor: help;
+  }
+  .tt-block.tt-from-note {
+    border: 1px dashed #f59e0b;
+    border-left: 3px solid #d97706;
+  }
+  .tt-block.tt-from-note .tt-block-title,
+  .tt-block.tt-from-note .tt-block-meta {
+    font-style: italic;
+  }
 
   .selected-list-card {
     margin-top: 14px;
@@ -850,6 +865,182 @@ function parseSlots(tStr) {
   return res;
 }
 
+function parseTeacherFromNote(note) {
+  if (!note) return "";
+  const m = /[；;]\s*([\u4e00-\u9fa5]{2,4})\s*$/.exec(note);
+  if (!m) return "";
+  const name = m[1];
+  if (name === "待定" || name === "未定") return "";
+  return name;
+}
+
+function renderTeacherHtml(c) {
+  if (c.teacherFromNote) {
+    return `<span class="from-note-text" title="该教师信息从备注中提取：${esc(c.note)}">${esc(c.teacher)}</span>`;
+  }
+  return esc(c.teacher);
+}
+
+function parseTimeFromNote(note) {
+  if (!note) return "";
+  const dayMatch = /(?:星期|周)([一二三四五六日天])/.exec(note);
+  if (!dayMatch) return "";
+  const dayChar = dayMatch[1] === "天" ? "日" : dayMatch[1];
+  const day = `星期${dayChar}`;
+
+  let start = 1, end = 8;
+  const secMatch = /第?(\d{1,2})\s*[-—~～到]\s*第?(\d{1,2})\s*节/.exec(note);
+  if (secMatch) {
+    start = parseInt(secMatch[1], 10);
+    end = parseInt(secMatch[2], 10);
+  } else if (/全天/.test(note)) {
+    start = 1; end = 8;
+  } else if (/上午/.test(note)) {
+    start = 1; end = 4;
+  } else if (/下午/.test(note)) {
+    start = 5; end = 8;
+  } else if (/晚(?:上)?/.test(note)) {
+    start = 10; end = 12;
+  }
+
+  let parity = "";
+  if (/单周/.test(note)) parity = "(单)";
+  else if (/双周/.test(note)) parity = "(双)";
+
+  return `${day}(第${start}节-第${end}节)${parity}`;
+}
+
+function clockRangeToPeriods(h1, m1, h2, m2) {
+  const sMin = h1 * 60 + m1;
+  const eMin = h2 * 60 + m2;
+  const pBounds = [
+    [1, 480, 530], [2, 540, 590], [3, 610, 660], [4, 670, 720],
+    [5, 780, 830], [6, 840, 890], [7, 910, 960], [8, 970, 1020],
+    [9, 1030, 1080], [10, 1120, 1170], [11, 1180, 1230], [12, 1240, 1290]
+  ];
+  const hit = pBounds.filter(([, a, b]) => sMin < b && eMin > a).map(([p]) => p);
+  if (!hit.length) return null;
+  return [hit[0], hit[hit.length - 1]];
+}
+
+function supplementTimeFromNote(rawTime, note) {
+  if (!rawTime) {
+    const t = parseTimeFromNote(note);
+    return { time: t, fromNote: Boolean(t) };
+  }
+  if (!note) return { time: rawTime, fromNote: false };
+
+  const slots = parseSlots(rawTime);
+  if (!slots.length) return { time: rawTime, fromNote: false };
+
+  let modified = false;
+
+  // 1) Explicit day + period range in note (e.g., 周二晚上10-12节, 周六2-4节, 周六1-3节)
+  const dayRangeRe = /(?:星期|周)([一二三四五六日天])(?:上午|下午|晚上|晚)?\s*(\d{1,2})\s*[-—~～]\s*(\d{1,2})\s*节?/g;
+  const dayRanges = [];
+  let drm;
+  while ((drm = dayRangeRe.exec(note)) !== null) {
+    const dChar = drm[1] === "天" ? "日" : drm[1];
+    const s = parseInt(drm[2], 10);
+    const e = parseInt(drm[3], 10);
+    if (s >= 1 && e <= 12 && e > s && e - s <= 3) {
+      dayRanges.push({ day: `星期${dChar}`, start: s, end: e });
+    }
+  }
+
+  if (dayRanges.length > 0) {
+    slots.forEach(sl => {
+      const match = dayRanges.find(dr => dr.day === sl.day && dr.start === sl.start && sl.end < dr.end);
+      if (match) {
+        sl.end = match.end;
+        modified = true;
+      }
+    });
+  } else {
+    // 2) Generic 3-period expansion hints in note
+    const expandPair = (s0, e0, eNew) => {
+      slots.forEach(sl => {
+        if (sl.start === s0 && sl.end === e0) {
+          sl.end = eNew;
+          modified = true;
+        }
+      });
+    };
+    if (/(?:^|[^\d])7\s*[-—~～]\s*9(?:[^\d周]|$)/.test(note)) expandPair(7, 8, 9);
+    if (/(?:^|[^\d])10\s*[-—~～]\s*12(?:[^\d周]|$)/.test(note)) expandPair(10, 11, 12);
+    if (/(?:^|[^\d])5\s*[-—~～]\s*7(?:[^\d周]|$)/.test(note)) expandPair(5, 6, 7);
+    if (/(?:^|[^\d])1\s*[-—~～]\s*3(?:[^\d周]|$)/.test(note)) expandPair(1, 2, 3);
+    if (!modified && /(?:三节连[排上]|连上[3三]节)/.test(note)) {
+      slots.forEach(sl => {
+        if (sl.end - sl.start === 1 && sl.start + 2 <= 12) {
+          sl.end = sl.start + 2;
+          modified = true;
+        }
+      });
+    }
+  }
+
+  // 3) Extra scheduled sessions in note (e.g., 模型课周六13:00-16:00, 周四3-4节上机)
+  const modelRe = /模型课(?:星期|周)([一二三四五六日天])(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})/g;
+  let mm;
+  while ((mm = modelRe.exec(note)) !== null) {
+    const dChar = mm[1] === "天" ? "日" : mm[1];
+    const pr = clockRangeToPeriods(parseInt(mm[2],10), parseInt(mm[3],10), parseInt(mm[4],10), parseInt(mm[5],10));
+    if (pr) {
+      slots.push({ day: `星期${dChar}`, start: pr[0], end: pr[1], parity: "all" });
+      modified = true;
+    }
+  }
+  const extraLabRe = /(?:星期|周)([一二三四五六日天])(\d{1,2})-(\d{1,2})节?(?:上机|实验)/g;
+  let elm;
+  while ((elm = extraLabRe.exec(note)) !== null) {
+    const dChar = elm[1] === "天" ? "日" : elm[1];
+    const s = parseInt(elm[2], 10), e = parseInt(elm[3], 10);
+    if (s >= 1 && e <= 12 && e >= s && !slots.some(sl => sl.day === `星期${dChar}` && sl.start === s)) {
+      slots.push({ day: `星期${dChar}`, start: s, end: e, parity: "all" });
+      modified = true;
+    }
+  }
+
+  // 4) English PM clock ranges for single-period placeholders (e.g., PM 3:10-4:30 on Monday)
+  const enDayMap = { Monday:"星期一", Tuesday:"星期二", Wednesday:"星期三", Thursday:"星期四", Friday:"星期五", Saturday:"星期六", Sunday:"星期日" };
+  const pmRe = /PM\s*(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})\s+on\s+(Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday)/gi;
+  let pm;
+  while ((pm = pmRe.exec(note)) !== null) {
+    let h1 = parseInt(pm[1], 10), m1 = parseInt(pm[2], 10);
+    let h2 = parseInt(pm[3], 10), m2 = parseInt(pm[4], 10);
+    if (h1 < 12) h1 += 12;
+    if (h2 < 12) h2 += 12;
+    const pr = clockRangeToPeriods(h1, m1, h2, m2);
+    const day = enDayMap[pm[5][0].toUpperCase() + pm[5].slice(1).toLowerCase()];
+    if (pr && day) {
+      slots.forEach(sl => {
+        if (sl.day === day && sl.start === sl.end && (sl.start !== pr[0] || sl.end !== pr[1])) {
+          sl.start = pr[0];
+          sl.end = pr[1];
+          modified = true;
+        }
+      });
+    }
+  }
+
+  if (!modified) return { time: rawTime, fromNote: false };
+  const formatted = slots.map(sl => {
+    const pTag = sl.parity === "odd" ? "(单)" : (sl.parity === "even" ? "(双)" : "");
+    return `${sl.day}(第${sl.start}节-第${sl.end}节)${pTag}`;
+  }).join("；");
+  return { time: formatted, fromNote: true };
+}
+
+function renderCourseTimeHtml(c, includeWeeks = false) {
+  const baseText = c.time || "时间待定";
+  const weeksSuffix = includeWeeks && c.weeks ? ` (${esc(c.weeks)}周)` : "";
+  if (c.timeFromNote) {
+    return `<span class="time-from-note" title="该时间结合备注进行了补全/解析：${esc(c.note)}">${esc(baseText)}${weeksSuffix}</span>`;
+  }
+  return `${esc(baseText)}${weeksSuffix}`;
+}
+
 const COURSES = RAW.courses.map(a => {
   const [wStart, wEnd] = parseWeeks(a[7]);
   const sys = RAW.systems[a[4]];
@@ -857,6 +1048,14 @@ const COURSES = RAW.courses.map(a => {
   const genSeries = RAW.genSeries[a[12]];
   const genType = RAW.genTypes[a[13]];
   const engLevel = RAW.engLevels[a[14]] || "";
+  const rawTime = (a[8] || "").trim();
+  const timeInfo = supplementTimeFromNote(rawTime, a[10]);
+  const effectiveTime = timeInfo.time;
+  const timeFromNote = timeInfo.fromNote;
+  const rawTeacher = (a[9] || "").trim();
+  const noteTeacher = rawTeacher ? "" : parseTeacherFromNote(a[10]);
+  const effectiveTeacher = rawTeacher || noteTeacher;
+  const teacherFromNote = !rawTeacher && Boolean(noteTeacher);
   return {
     id: a[0],
     code: a[1],
@@ -868,15 +1067,17 @@ const COURSES = RAW.courses.map(a => {
     weeks: a[7],
     wStart,
     wEnd,
-    time: a[8],
-    slots: parseSlots(a[8]),
-    teacher: a[9],
+    time: effectiveTime,
+    timeFromNote,
+    slots: parseSlots(effectiveTime),
+    teacher: effectiveTeacher,
+    teacherFromNote,
     note: a[10],
     planId: a[11],
     genSeries,
     genType,
     engLevel,
-    searchBlob: `${a[1]} ${a[2]} ${dept} ${sys} ${a[9]} ${a[8]} ${a[10]} ${a[11]} ${genSeries} ${genType} ${engLevel}`.toLowerCase()
+    searchBlob: `${a[1]} ${a[2]} ${dept} ${sys} ${effectiveTeacher} ${effectiveTime} ${a[10]} ${a[11]} ${genSeries} ${genType} ${engLevel}`.toLowerCase()
   };
 });
 
@@ -1268,10 +1469,10 @@ function renderBrowseTable() {
         <td style="text-align:center">${esc(c.classNo)}</td>
         <td style="text-align:center"><strong>${esc(c.credit)}</strong></td>
         <td style="min-width:170px">
-          <div>${esc(c.time || "时间待定")}</div>
+          <div>${renderCourseTimeHtml(c)}</div>
           ${c.weeks ? `<div class="sub-meta">${esc(c.weeks)}周</div>` : ""}
         </td>
-        <td>${esc(c.teacher)}</td>
+        <td>${renderTeacherHtml(c)}</td>
         <td style="max-width:210px;font-size:12px;color:var(--muted);word-break:break-word">${esc(c.note)}</td>
       </tr>
     `;
@@ -1360,7 +1561,7 @@ function renderScheduleView() {
       ttHtml += `<td>${items.map(it => {
         const c = it.course;
         const pTag = it.parity === "odd" ? " (单)" : (it.parity === "even" ? " (双)" : "");
-        return `<div class="tt-block ${getBlockColorClass(c)} ${cellConflict ? "c-conflict" : ""}" data-tt-detail="${c.id}">
+        return `<div class="tt-block ${getBlockColorClass(c)} ${c.timeFromNote ? "tt-from-note" : ""} ${cellConflict ? "c-conflict" : ""}" data-tt-detail="${c.id}"${c.timeFromNote ? ` title="上课时间从备注中解析：${esc(c.note)}"` : ""}>
           <div class="tt-block-title">${esc(c.name)}${pTag}</div>
           <div class="tt-block-meta">${esc(c.teacher)} · ${esc(c.weeks)}周</div>
         </div>`;
@@ -1397,8 +1598,8 @@ function renderScheduleView() {
       <td>${esc(c.dept)}</td>
       <td style="text-align:center">${esc(c.classNo)}</td>
       <td style="text-align:center"><strong>${esc(c.credit)}</strong></td>
-      <td>${esc(c.time || "时间待定")} (${esc(c.weeks)}周)</td>
-      <td>${esc(c.teacher)}</td>
+      <td>${renderCourseTimeHtml(c, true)}</td>
+      <td>${renderTeacherHtml(c)}</td>
       <td class="code-mono">${esc(c.planId)}</td>
     </tr>
   `).join("");
@@ -1425,8 +1626,8 @@ function openDetailModal(id) {
       <div class="detail-item"><strong>开课院系</strong>${esc(c.dept)}</div>
       <div class="detail-item"><strong>课程体系</strong>${esc(c.sys)}${c.genSeries ? `（${esc(c.genSeries)} / ${esc(c.genType)}）` : ""}${c.engLevel ? `（英语分级：${esc(c.engLevel)}）` : ""}</div>
       <div class="detail-item"><strong>学分 / 起止周</strong>${esc(c.credit)} 学分 · ${esc(c.weeks)} 周</div>
-      <div class="detail-item"><strong>任课教师</strong>${esc(c.teacher || "未公布")}</div>
-      <div class="detail-item" style="grid-column:span 2"><strong>上课时间</strong>${esc(c.time || "时间待定")}</div>
+      <div class="detail-item"><strong>任课教师</strong>${c.teacher ? renderTeacherHtml(c) : "未公布"}</div>
+      <div class="detail-item" style="grid-column:span 2"><strong>上课时间</strong>${renderCourseTimeHtml(c)}</div>
       <div class="detail-item" style="grid-column:span 2"><strong>执行计划编号</strong><span class="code-mono">${esc(c.planId)}</span></div>
       <div class="detail-item" style="grid-column:span 2"><strong>备注</strong>${esc(c.note || "无")}</div>
     </div>
@@ -1442,7 +1643,7 @@ function openDetailModal(id) {
           const sbSel = selSet.has(sb.id);
           return `<div class="sibling-row" style="${sb.id === c.id ? "background:#f8fafc;border-color:var(--navy-2)" : ""}">
             <div>
-              <strong>${esc(sb.classNo)}班</strong> · ${esc(sb.teacher || "待定")} · ${esc(sb.time || "时间待定")} (${esc(sb.weeks)}周)
+              <strong>${esc(sb.classNo)}班</strong> · ${sb.teacher ? renderTeacherHtml(sb) : "待定"} · ${renderCourseTimeHtml(sb, true)}
               ${sb.note ? `<div style="font-size:11.5px;color:var(--muted)">${esc(sb.note)}</div>` : ""}
             </div>
             <button class="btn ${sbSel ? "btn-selected" : "btn-select"}" data-modal-sel="${sb.id}">

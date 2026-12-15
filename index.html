@@ -361,6 +361,57 @@
     gap: 5px;
     white-space: nowrap;
   }
+  .btn-hide-x {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 50%;
+    border: 1px solid transparent;
+    background: transparent;
+    color: #94a3b8;
+    font-size: 13px;
+    line-height: 1;
+    cursor: pointer;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    transition: all 0.14s;
+  }
+  .btn-hide-x:hover {
+    background: var(--red-bg);
+    color: var(--red);
+    border-color: #fda4af;
+  }
+  .btn-hide {
+    background: #f8fafc;
+    color: #64748b;
+    border-color: #cbd5e1;
+  }
+  .btn-hide:hover {
+    background: #f1f5f9;
+    color: var(--red);
+    border-color: #fda4af;
+  }
+  .btn-hidden-mgr {
+    background: #fffbeb;
+    color: var(--amber);
+    border-color: #fde68a;
+    font-weight: 600;
+  }
+  .btn-hidden-mgr:hover {
+    background: #fef3c7;
+  }
+  .hidden-item-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    margin-bottom: 6px;
+    font-size: 13px;
+  }
   .btn-danger {
     background: var(--red-bg);
     color: var(--red);
@@ -765,6 +816,7 @@
             <input type="checkbox" id="onlySelectedChk"> 仅看当前方案已选/旁听课程
           </label>
           <div style="flex:1"></div>
+          <button class="btn btn-hidden-mgr" id="btnManageHidden" style="display:none">👁 已隐藏 (<span id="hiddenCountBadge">0</span>)</button>
           <button class="btn" id="btnResetFilters">重置筛选</button>
           <button class="btn btn-primary" id="btnExportFiltered">⬇ 导出当前列表 CSV</button>
         </div>
@@ -790,6 +842,7 @@
         <table class="course-table">
           <thead>
             <tr>
+              <th style="width:44px;text-align:center;cursor:default" title="点击小叉隐藏全部同名课程">隐藏</th>
               <th style="width:152px;text-align:center;cursor:default">选课 / 旁听</th>
               <th data-sort="code">课程号 ↕</th>
               <th data-sort="name">课程名 / 通识与英语分级 ↕</th>
@@ -876,6 +929,20 @@
       <button class="btn" id="btnCloseModal">✕ 关闭</button>
     </div>
     <div class="modal-body" id="modalBody"></div>
+  </div>
+</div>
+
+<!-- Hidden Courses Modal -->
+<div class="modal-backdrop" id="hiddenModal">
+  <div class="modal">
+    <div class="modal-hdr">
+      <h2>已隐藏的课程（按课程名）</h2>
+      <div style="display:flex;gap:8px">
+        <button class="btn btn-primary" id="btnRestoreAllHidden">全部恢复显示</button>
+        <button class="btn" id="btnCloseHiddenModal">✕ 关闭</button>
+      </div>
+    </div>
+    <div class="modal-body" id="hiddenModalBody"></div>
   </div>
 </div>
 
@@ -1152,14 +1219,16 @@ function loadStorage() {
       plans: { A: d.plans?.A || [], B: d.plans?.B || [], C: d.plans?.C || [] },
       auditPlans: { A: d.auditPlans?.A || [], B: d.auditPlans?.B || [], C: d.auditPlans?.C || [] },
       activePlan: d.activePlan || "A",
-      creditLimit: d.creditLimit || 25
+      creditLimit: d.creditLimit || 25,
+      hiddenNames: Array.isArray(d.hiddenNames) ? d.hiddenNames : []
     };
   } catch {
     return {
       plans: { A: [], B: [], C: [] },
       auditPlans: { A: [], B: [], C: [] },
       activePlan: "A",
-      creditLimit: 25
+      creditLimit: 25,
+      hiddenNames: []
     };
   }
 }
@@ -1179,6 +1248,7 @@ const state = {
     C: new Set(saved.auditPlans.C)
   },
   creditLimit: saved.creditLimit,
+  hiddenNames: new Set(saved.hiddenNames),
   categoryType: "ALL", // ALL | SYS | GEN_ALL | GEN_SERIES
   categoryVal: "",
   search: "",
@@ -1208,7 +1278,8 @@ function persist() {
       A: [...state.auditPlans.A],
       B: [...state.auditPlans.B],
       C: [...state.auditPlans.C]
-    }
+    },
+    hiddenNames: [...state.hiddenNames]
   }));
 }
 
@@ -1433,6 +1504,7 @@ function getFilteredCourses() {
     if (state.credit !== "" && String(c.credit) !== state.credit) return false;
     const isInPlan = selSet.has(c.id) || audSet.has(c.id);
     if (state.onlySelected && !isInPlan) return false;
+    if (!state.onlySelected && state.hiddenNames.has(c.name)) return false;
 
     if (slotMin > 0) {
       const hit = c.slots.some(s => !(s.end < slotMin || s.start > slotMax));
@@ -1536,6 +1608,68 @@ function toggleAuditCourse(id) {
   else renderScheduleView();
 }
 
+function updateHiddenBtn() {
+  const cnt = state.hiddenNames.size;
+  const btn = document.getElementById("btnManageHidden");
+  const badge = document.getElementById("hiddenCountBadge");
+  if (badge) badge.textContent = cnt;
+  if (btn) btn.style.display = cnt > 0 ? "inline-flex" : "none";
+}
+
+function hideCourseByName(name) {
+  if (!name || state.hiddenNames.has(name)) return;
+  const affected = COURSES.filter(c => c.name === name).length;
+  state.hiddenNames.add(name);
+  persist();
+  updateHiddenBtn();
+  showToast(`已隐藏全部《${name}》（共 ${affected} 个教学班），可在上方「已隐藏」中恢复`);
+  if (state.view === "browse") renderBrowseTable();
+}
+
+function unhideCourseByName(name) {
+  if (!state.hiddenNames.has(name)) return;
+  state.hiddenNames.delete(name);
+  persist();
+  updateHiddenBtn();
+  showToast(`已恢复显示：《${name}》`);
+  if (document.getElementById("hiddenModal").classList.contains("open")) openHiddenModal();
+  if (state.view === "browse") renderBrowseTable();
+}
+
+function clearHiddenCourses() {
+  if (state.hiddenNames.size === 0) return;
+  state.hiddenNames.clear();
+  persist();
+  updateHiddenBtn();
+  closeHiddenModal();
+  showToast("已恢复全部隐藏课程");
+  if (state.view === "browse") renderBrowseTable();
+}
+
+function openHiddenModal() {
+  const body = document.getElementById("hiddenModalBody");
+  const names = [...state.hiddenNames];
+  if (names.length === 0) {
+    body.innerHTML = `<div style="text-align:center;padding:28px;color:var(--muted)">当前没有已隐藏的课程。</div>`;
+  } else {
+    body.innerHTML = names.map(name => {
+      const cnt = COURSES.filter(c => c.name === name).length;
+      return `<div class="hidden-item-row">
+        <div><strong>${esc(name)}</strong> <span style="font-size:12px;color:var(--muted)">（共 ${cnt} 个同名教学班）</span></div>
+        <button class="btn btn-select" data-unhide-name="${esc(name)}">恢复显示</button>
+      </div>`;
+    }).join("");
+    body.querySelectorAll("[data-unhide-name]").forEach(btn => {
+      btn.addEventListener("click", () => unhideCourseByName(btn.dataset.unhideName));
+    });
+  }
+  document.getElementById("hiddenModal").classList.add("open");
+}
+
+function closeHiddenModal() {
+  document.getElementById("hiddenModal").classList.remove("open");
+}
+
 function renderBrowseTable() {
   const list = getFilteredCourses();
   const selSet = getSelectedSet();
@@ -1553,8 +1687,12 @@ function renderBrowseTable() {
   const pageSlice = list.slice(startIdx, startIdx + state.pageSize);
 
   const uniqCodes = new Set(list.map(c => c.code)).size;
+  const hiddenHint = state.hiddenNames.size > 0
+    ? ` · <span style="color:var(--amber)">已隐藏 ${state.hiddenNames.size} 门同名课程</span>`
+    : "";
   document.getElementById("resultMeta").innerHTML =
-    `共筛选出 <strong>${total}</strong> 个教学班（去重 <strong>${uniqCodes}</strong> 门课程）`;
+    `共筛选出 <strong>${total}</strong> 个教学班（去重 <strong>${uniqCodes}</strong> 门课程）${hiddenHint}`;
+  updateHiddenBtn();
   document.getElementById("pageInfo").textContent = `${state.page} / ${totalPages}`;
   document.getElementById("btnPrevPage").disabled = state.page <= 1;
   document.getElementById("btnNextPage").disabled = state.page >= totalPages;
@@ -1621,9 +1759,11 @@ function renderBrowseTable() {
       ? `<div class="conflict-tag">冲突：${esc(conflicts.map(formatCourseConflictName).slice(0,2).join("、"))}</div>`
       : "";
 
+    const hideBtnHtml = `<button class="btn-hide-x" data-hide-name="${esc(c.name)}" title="隐藏全部《${esc(c.name)}》同名课程">✕</button>`;
     const rowCls = isSel ? "row-selected" : (isAud ? "row-audited" : "");
     return `
       <tr class="${rowCls}">
+        <td style="text-align:center;padding:8px 4px">${hideBtnHtml}</td>
         <td style="text-align:center"><div class="op-btn-group">${selBtnHtml}${audBtnHtml}</div></td>
         <td class="code-mono">${esc(c.code)}</td>
         <td>
@@ -1649,6 +1789,9 @@ function renderBrowseTable() {
   });
   tbody.querySelectorAll("[data-audit]").forEach(btn => {
     btn.addEventListener("click", () => toggleAuditCourse(Number(btn.dataset.audit)));
+  });
+  tbody.querySelectorAll("[data-hide-name]").forEach(btn => {
+    btn.addEventListener("click", () => hideCourseByName(btn.dataset.hideName));
   });
   tbody.querySelectorAll("[data-detail]").forEach(a => {
     a.addEventListener("click", () => openDetailModal(Number(a.dataset.detail)));
@@ -1831,6 +1974,9 @@ function openDetailModal(id) {
       <button class="btn ${isAud ? "btn-danger" : (codeInSel ? "btn-muted-disabled" : "btn-audit")}" id="modalAuditBtn">
         ${isAud ? "取消旁听此班" : `旁听此班（不占学分）`}
       </button>
+      <button class="btn btn-hide" id="modalHideNameBtn">
+        ${state.hiddenNames.has(c.name) ? "恢复显示全部同名课程" : "隐藏全部同名课程"}
+      </button>
     </div>
     ${siblings.length > 1 ? `
       <div class="sibling-list">
@@ -1864,6 +2010,15 @@ function openDetailModal(id) {
   document.getElementById("modalAuditBtn").addEventListener("click", () => {
     toggleAuditCourse(c.id);
     openDetailModal(c.id);
+  });
+  document.getElementById("modalHideNameBtn").addEventListener("click", () => {
+    if (state.hiddenNames.has(c.name)) {
+      unhideCourseByName(c.name);
+      openDetailModal(c.id);
+    } else {
+      hideCourseByName(c.name);
+      closeDetailModal();
+    }
   });
   document.querySelectorAll("[data-modal-sel]").forEach(btn => {
     btn.addEventListener("click", () => {
@@ -2037,7 +2192,8 @@ document.getElementById("btnExportPlanJson").addEventListener("click", () => {
     semester: "26-27-2",
     activePlan: state.activePlan,
     plans: { A: [...state.plans.A], B: [...state.plans.B], C: [...state.plans.C] },
-    auditPlans: { A: [...state.auditPlans.A], B: [...state.auditPlans.B], C: [...state.auditPlans.C] }
+    auditPlans: { A: [...state.auditPlans.A], B: [...state.auditPlans.B], C: [...state.auditPlans.C] },
+    hiddenNames: [...state.hiddenNames]
   };
   downloadFile(JSON.stringify(data, null, 2), "26-27-2_选课方案备份.json", "application/json");
 });
@@ -2063,8 +2219,12 @@ document.getElementById("importFileInput").addEventListener("change", e => {
             state.auditPlans[p] = new Set();
           }
         });
+        if (Array.isArray(obj.hiddenNames)) {
+          state.hiddenNames = new Set(obj.hiddenNames.filter(n => typeof n === "string" && n.trim()));
+        }
         persist();
         updateHeaderStats();
+        updateHiddenBtn();
         renderScheduleView();
         showToast("已成功导入选课方案！");
       }
@@ -2088,6 +2248,13 @@ document.getElementById("btnClearPlan").addEventListener("click", () => {
   }
 });
 
+document.getElementById("btnManageHidden").addEventListener("click", openHiddenModal);
+document.getElementById("btnCloseHiddenModal").addEventListener("click", closeHiddenModal);
+document.getElementById("btnRestoreAllHidden").addEventListener("click", clearHiddenCourses);
+document.getElementById("hiddenModal").addEventListener("click", e => {
+  if (e.target.id === "hiddenModal") closeHiddenModal();
+});
+
 document.getElementById("btnCloseModal").addEventListener("click", closeDetailModal);
 document.getElementById("detailModal").addEventListener("click", e => {
   if (e.target.id === "detailModal") closeDetailModal();
@@ -2097,6 +2264,7 @@ document.getElementById("detailModal").addEventListener("click", e => {
 initControls();
 renderSidebar();
 updateHeaderStats();
+updateHiddenBtn();
 renderBrowseTable();
 </script>
 </body>
